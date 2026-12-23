@@ -3,6 +3,7 @@ import { Body, Controller, Get, Module, Post, Res, BadRequestException } from '@
 import type { ServerResponse } from 'node:http';
 import { streamChat, watchWorkspace } from './live.js';
 import { searchContext } from './context.js';
+import { respondApproval, streamAgent } from './agent.js';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as fs from 'node:fs/promises';
@@ -67,7 +68,28 @@ class WorkspaceController {
     return searchContext(await workspaceRoot(),b.query);
   }
   @Post('chat/stream') async stream(@Body() b:{messages:{role:string;content:string}[];context?:string},@Res() res:ServerResponse) {
-    await streamChat(res,apiKey,model,b.messages,b.context||'');
+    if(!apiKey)throw new BadRequestException('Connect an API key in Settings to enable AI chat.');
+    try{await streamChat(res,apiKey,model,b.messages,b.context||'');}
+    catch(e){if(!res.headersSent)throw new BadRequestException(e instanceof Error?e.message:'AI connection failed');}
+  }
+  @Post('agent/stream') async agent(@Body() b:{messages:{role:string;content:string}[];context?:string;autoApply?:boolean;autoRun?:boolean},@Res() res:ServerResponse) {
+    if(!apiKey)throw new BadRequestException('Connect an API key in Settings to enable Agent mode.');
+    try{
+      await streamAgent(res,apiKey,model,b.messages,b.context||'',{
+        autoApply:b.autoApply!==false,
+        autoRun:b.autoRun===true,
+        ctx:{
+          root:workspaceRoot,
+          safe,
+          assertEditable,
+          tree:async()=>{const base=await workspaceRoot();return walk(base,0);}
+        }
+      });
+    }catch(e){if(!res.headersSent)throw new BadRequestException(e instanceof Error?e.message:'Agent request failed');}
+  }
+  @Post('agent/approval') approval(@Body() b:{id:string;approved:boolean}) {
+    if(typeof b.id!=='string'||typeof b.approved!=='boolean')throw new BadRequestException('Invalid approval');
+    return {ok:respondApproval(b.id,b.approved)};
   }
 
   @Get() health() { return { ok: true }; }
@@ -188,7 +210,7 @@ class WorkspaceController {
       let isNew=!allowed.has(p);
       if(isNew){
         const parts=p.split('/');
-        if(p.length>240||path.isAbsolute(p)||path.win32.isAbsolute(p)||parts.some(x=>!x||x.startsWith('.')||x.includes(':'))||
+        if(p.length>240||path.isAbsolute(p)||path.win32.isAbsolute(p)||parts.some((x:string)=>!x||x.startsWith('.')||x.includes(':'))||
           !directories.includes(parts.slice(0,-1).join('/')))continue;
         try{
           const target=await safe(p,{allowMissing:true});

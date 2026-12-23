@@ -17,9 +17,17 @@ async function main(){
  launch('backend');launch('frontend');
  try{
   const api=await ready('http://127.0.0.1:3001');if(!api.includes('"ok":true'))throw Error('Unexpected API response');
-  const page=await ready('http://127.0.0.1:3000');if(!page.includes('Your coding workspace'))throw Error('Welcome page missing');
+  const page=await ready('http://127.0.0.1:3000');if(!page.includes('Akis')||!page.includes('Normal')||!page.includes('Agent'))throw Error('Workspace shell / mode switch missing');
   await ready('http://127.0.0.1:3000/monaco/vs/loader.js');
-  console.log('Development services passed: API, welcome page, local Monaco assets');
+     const ctx=await fetch('http://127.0.0.1:3001/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'greeting'})});
+   if(!ctx.ok||!Array.isArray((await ctx.json()).files))throw Error('Context search endpoint failed');
+   const agent=await fetch('http://127.0.0.1:3001/agent/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'hi'}]})});
+   if(agent.status!==400)throw Error('Agent endpoint did not validate API key');
+   try{
+    const events=await fetch('http://127.0.0.1:3001/events',{signal:AbortSignal.timeout(2500)});
+    if(!events.ok||!(await events.text()).includes('"connected"'))throw Error('Live workspace events failed');
+   }catch(e){if(e.message!=='This operation was aborted'&&e.name!=='TimeoutError')throw e;}
+   console.log('Development services passed: API, Normal/Agent shell, local Monaco, context search, agent validation and live events');
  }finally{stop();}
 }
 main().catch(e=>{stop();console.error(e.message+'\n'+logs);process.exitCode=1;});

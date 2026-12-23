@@ -3,7 +3,9 @@ import {useEffect,useRef,useState} from 'react';
 import Welcome from './Welcome';
 import DesktopBar,{type ActionName} from './DesktopBar';
 import QuickPicker from './QuickPicker';
+import AgentActivity,{applyAgentEventStep,type AgentStep,type AgentApproval} from './AgentActivity';
 import {streamReply} from '../lib/ai-stream';
+import {streamAgent,respondAgentApproval} from '../lib/agent-stream';
 import SettingsDialog from './SettingsDialog';
 import ChatMessage from './ChatMessage';
 import ReviewChanges,{type ProposedChange} from './ReviewChanges';
@@ -55,7 +57,9 @@ export default function Workspace(){
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('Ready');
   const [bottom,setBottom]=useState(true);
-  const [panel,setPanel]=useState<'Output'|'Problems'|'Terminal'>('Output');
+  const [panel,setPanel]=useState<'Output'|'Problems'|'Terminal'>('Terminal');
+  const [panelHeight,setPanelHeight]=useState(270);
+  const [panelMax,setPanelMax]=useState(false);
   const [chat,setChat]=useState(true);
   const [filter,setFilter]=useState('');
   const [search,setSearch]=useState(false);
@@ -83,10 +87,16 @@ export default function Workspace(){
   const [palette,setPalette]=useState(false),[inline,setInline]=useState(false),[inlineText,setInlineText]=useState('');
   const [contextPicker,setContextPicker]=useState(false),[contextPaths,setContextPaths]=useState<string[]>([]),[useCodebase,setUseCodebase]=useState(false);
   const [streaming,setStreaming]=useState(false),[conflicts,setConflicts]=useState<string[]>([]);
+  const [workspaceMode,setWorkspaceMode]=useState<'normal'|'agent'>('normal');
+  const [autoApply,setAutoApply]=useState(true),[autoRun,setAutoRun]=useState(false);
+  const [agentStatus,setAgentStatus]=useState('Ready'),[agentProgress,setAgentProgress]=useState({step:0,maxSteps:8});
+  const [agentStepsByMessage,setAgentStepsByMessage]=useState<Record<number,AgentStep[]>>({});
+  const [agentApproval,setAgentApproval]=useState<AgentApproval|null>(null);
   const streamController=useRef<AbortController|null>(null);
   const baseline=useRef<Record<string,string>>({});
   const live=useRef({tabs,dirty,contents});live.current={tabs,dirty,contents};
   const editor=useRef<EditorHandle>(null);
+  const center=useRef<HTMLElement>(null);
   const end=useRef<HTMLDivElement>(null);
   const content=contents[active]||'';
 
@@ -97,8 +107,7 @@ export default function Workspace(){
   },[]);
   useEffect(()=>{const handle=(e:KeyboardEvent)=>{if(e.key==='Escape'){setPalette(false);setInline(false);setContextPicker(false);setSettings(false);setPending(null);setSearch(false);setFilter('');setCreateMode(null);setFolderPrompt(false);setRenameTarget(null);}};
     window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle);},[]);
-  useEffect(()=>{const toggle=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.code==='Backquote'){e.preventDefault();setWelcome(false);setPanel('Terminal');setBottom(true);}};
-    window.addEventListener('keydown',toggle);return()=>window.removeEventListener('keydown',toggle);},[]);
+  useEffect(()=>{const open=()=>{setPanel('Terminal');setBottom(true);};window.addEventListener('akis-terminal',open);return()=>window.removeEventListener('akis-terminal',open);},[]);
   useEffect(()=>{end.current?.scrollIntoView({block:'nearest'});},[messages,busy]);
 
   async function refresh(select?:string){
@@ -145,8 +154,9 @@ export default function Workspace(){
       else if(k==='s'){e.preventDefault();void save();}
       else if(k==='w'){e.preventDefault();if(active)closeTab(active);}
       else if(k==='l'){e.preventDefault();focusChat();}
+      else if(k==='a'&&e.shiftKey){e.preventDefault();switchMode(workspaceMode==='normal'?'agent':'normal');}
       else if(k==='k'&&!e.shiftKey){e.preventDefault();if(active&&!welcome)setInline(true);}
-      else if(e.code==='Backquote'){e.preventDefault();setWelcome(false);setPanel('Terminal');setBottom(true);}
+      else if(e.code==='Backquote'){e.preventDefault();setWelcome(false);setPanel('Terminal');setPanelMax(false);if(e.shiftKey){setBottom(true);window.dispatchEvent(new Event('akis-terminal-new'));}else setBottom(v=>!(v&&panel==='Terminal'));}
     };
     window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true);
   });
@@ -180,6 +190,14 @@ export default function Workspace(){
   },[workspaceRoot]);
 
   function focusChat(){setChat(true);requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('[aria-label="Ask AI assistant"]')?.focus());}
+  function switchMode(next:'normal'|'agent'){
+    if(next===workspaceMode)return;
+    streamController.current?.abort();
+    setAgentApproval(null);
+    setWorkspaceMode(next);
+    setStatus(next==='agent'?'Agent mode: reads, edits and runs workspace tools':'Normal mode: chat and targeted edits');
+    focusChat();
+  }
   function action(a:ActionName){
     setPalette(false);
     switch(a){
@@ -193,6 +211,8 @@ export default function Workspace(){
       case 'problems':setPanel('Problems');setBottom(true);break;
       case 'output':setPanel('Output');setBottom(true);break;
       case 'chat':focusChat();break;
+      case 'normalMode':switchMode('normal');break;
+      case 'agentMode':switchMode('agent');break;
       case 'settings':setSettings(true);break;
       case 'welcome':setWelcome(true);break;
       case 'completion':void getCompletion();break;
@@ -204,7 +224,7 @@ export default function Workspace(){
   const paletteItems:{id:ActionName;label:string;detail?:string}[]=[
     {id:'open',label:'File: Open folder'},{id:'newFile',label:'File: New file'},{id:'newFolder',label:'File: New folder'},
     {id:'save',label:'File: Save',detail:'Ctrl S'},{id:'search',label:'Go: Go to file',detail:'Ctrl P'},
-    {id:'chat',label:'AI: Focus assistant',detail:'Ctrl L'},{id:'inline',label:'AI: Inline edit',detail:'Ctrl K'},
+    {id:'chat',label:'AI: Focus assistant',detail:'Ctrl L'},{id:'normalMode',label:'AI: Normal mode'},{id:'agentMode',label:'AI: Agent mode',detail:'Ctrl Shift A'},{id:'inline',label:'AI: Inline edit',detail:'Ctrl K'},
     {id:'completion',label:'AI: Request completion'},{id:'terminal',label:'Terminal: Open terminal'},
     {id:'problems',label:'View: Problems'},{id:'output',label:'View: Output'},{id:'settings',label:'Preferences: Settings'},
     {id:'find',label:'Editor: Find'},{id:'format',label:'Editor: Format document'},{id:'welcome',label:'View: Welcome'}
@@ -224,7 +244,7 @@ export default function Workspace(){
     try{
       await request('starter',{});
       const t:any=await refresh();
-      baseline.current={};setConflicts([]);setContextPaths([]);setUseCodebase(false);setTabs([]);setActive('');setContents({});setDirty([]);setMessages([]);setOpen(['src']);setWelcome(true);setPending(null);setProblems([]);
+      baseline.current={};setConflicts([]);setContextPaths([]);setUseCodebase(false);setTabs([]);setActive('');setContents({});setDirty([]);setMessages([]);setAgentStepsByMessage({});setAgentApproval(null);setAgentStatus('Ready');setOpen(['src']);setWelcome(true);setPending(null);setProblems([]);
       setLogs('Starter workspace opened.\n'+(t.path||''));
       remember(t.path||'');
       try{const r:any=await request('read',{path:starter});baseline.current={[starter]:r.content};setContents({[starter]:r.content});setTabs([starter]);setActive(starter);setWelcome(false);setSelectedPath(starter);}catch{}
@@ -237,7 +257,7 @@ export default function Workspace(){
       const r:any=await request('workspace',{path:target});
       remember(r.path||target);
       await refresh();
-      setTabs([]);setActive('');setContents({});setDirty([]);setMessages([]);setOpen([]);setWelcome(true);setFolderPrompt(false);setProblems([]);setPending(null);
+      setTabs([]);setActive('');setContents({});setDirty([]);setMessages([]);setAgentStepsByMessage({});setAgentApproval(null);setAgentStatus('Ready');setOpen([]);setWelcome(true);setFolderPrompt(false);setProblems([]);setPending(null);
       setLogs(l=>l+'\nOpened workspace: '+(r.path||target));
       setStatus('Opened '+(r.name||target));
     }catch(e:any){setStatus(e.message||String(e));}
@@ -317,45 +337,99 @@ export default function Workspace(){
   }
   function applyCode(code:string){if(!active) return; setContents(c=>({...c,[active]:code})); setDirty(d=>d.includes(active)?d:[...d,active]); setWelcome(false); setStatus('Suggestion applied. Save to write changes.');}
 
+  async function buildContext(query:string){
+    const parts:string[]=[];
+    if(!welcome&&active)parts.push('File: '+active+'\n'+content);
+    for(const p of contextPaths){
+      if(p===active&&!welcome)continue;
+      const value=contents[p]??(await request('read',{path:p})).content;
+      parts.push('File: '+p+'\n'+value);
+    }
+    if(useCodebase){
+      const result:any=await request('context',{query});
+      for(const f of result.files||[])if(!contextPaths.includes(f.path)&&f.path!==active)parts.push('Search result: '+f.path+'\n'+f.content);
+    }
+    return parts.join('\n\n').slice(0,60000);
+  }
+  function approveAgent(id:string,approved:boolean){
+    setAgentApproval(null);
+    setAgentStatus(approved?'Running approved action...':'Action denied');
+    void respondAgentApproval(id,approved).catch((e:any)=>setStatus(e.message||String(e)));
+  }
+  async function runAgent(value:string,next:Message[],controller:AbortController){
+    const index=next.length;
+    setMessages([...next,{role:'assistant',content:''}]);
+    setAgentStatus('Starting agent...');setAgentProgress({step:0,maxSteps:8});setAgentApproval(null);
+    setAgentStepsByMessage(s=>({...s,[index]:[]}));
+    let answer='';
+    for await(const ev of streamAgent({messages:next,context:await buildContext(value),autoApply,autoRun},controller.signal)){
+      if(ev.type==='status'){
+        setAgentStatus(ev.text||'Working...');
+        setAgentProgress({step:ev.step??0,maxSteps:ev.maxSteps??8});
+        if(ev.text)setStatus(ev.text);
+      }else if(ev.type==='message'&&ev.text){
+        answer+=ev.text;const current=answer;
+        setMessages(m=>m.map((v,i)=>i===index?{...v,content:current}:v));
+      }else if(ev.type==='tool'&&ev.id){
+        setAgentStepsByMessage(s=>({...s,[index]:applyAgentEventStep(s[index]||[],ev)}));
+        if(ev.status==='running')setAgentStatus(`Running ${ev.name}...`);
+      }else if(ev.type==='command-output'&&ev.text){
+        window.dispatchEvent(new CustomEvent('akis-terminal',{detail:{text:ev.text}}));
+        if(ev.id)setAgentStepsByMessage(s=>({...s,[index]:(s[index]||[]).map(step=>step.id===ev.id?{...step,output:(step.output||'')+(ev.text||'')}:step)}));
+      }else if(ev.type==='approval'&&ev.id){
+        setAgentApproval({id:ev.id,title:ev.title||'Approval required',detail:ev.detail||''});
+        setAgentStatus('Waiting for approval');
+      }else if(ev.type==='file-changed'&&ev.path){
+        const changed=ev.path;
+        try{
+          await refresh();
+          if(!live.current.dirty.includes(changed)){
+            const r:any=await request('read',{path:changed});
+            baseline.current[changed]=r.content;
+            setContents(c=>({...c,[changed]:r.content}));
+          }
+        }catch{}
+      }else if(ev.type==='error'){
+        throw Error(ev.message||'Agent error');
+      }else if(ev.type==='done'){
+        setAgentStatus(ev.truncated?'Step limit reached':'Done');
+      }
+    }
+    if(!answer)setMessages(m=>m.map((v,i)=>i===index?{...v,content:'(No summary returned)'}:v));
+  }
   async function send(text=prompt,inline=false){
     const value=text.trim();if(!value||busy)return;
     const next:Message[]=[...messages,{role:'user',content:value}];
     setMessages(next);setPrompt('');setBusy(true);
+    const controller=new AbortController();streamController.current=controller;setStreaming(true);
     try{
-      if(mode==='edit'||inline){
+      if(workspaceMode==='agent'&&!inline){
+        await runAgent(value,next,controller);
+      }else if(mode==='edit'||inline){
         if(welcome||!tabs.length)throw Error('Open a file before using edit mode.');
         const targets=inline?[active]:tabs;
         if(targets.length>12)throw Error('Edit mode supports up to 12 open files.');
         const files=targets.map(p=>({path:p,content:contents[p]??''}));
-        const r:any=await request('edit',{instruction:value,files});
-        const changes:ProposedChange[]=(r.files||[]).filter((f:any)=>files.some(x=>x.path===f.path&&x.content!==f.content)).map((f:any)=>({path:f.path,original:files.find(x=>x.path===f.path)!.content,modified:f.content}));
-        if(changes.length)setPending(changes);
-        setMessages([...next,{role:'assistant',content:(r.summary||'Done')+(changes.length?'\n\nReview '+changes.length+' proposed file change(s).':'\n\nNo file changes were proposed.')}]);
+        const r:any=await request('edit',{instruction:value,files,directories:[...new Set([...tabs.map(p=>p.split('/').slice(0,-1).join('/')),''])]});
+        const changes:ProposedChange[]=(r.files||[]).map((f:any)=>({path:f.path,original:files.find(x=>x.path===f.path)?.content??'',modified:f.content,isNew:!!f.isNew}));
+        const existing=changes.filter(c=>!c.isNew&&files.some(x=>x.path===c.path&&x.content!==c.modified));
+        const created=changes.filter(c=>c.isNew);
+        if(existing.length)setPending(existing);
+        if(created.length){for(const c of created){await request('save',{path:c.path,content:c.modified,create:true});}await refresh();}
+        setMessages([...next,{role:'assistant',content:(r.summary||'Done')+(existing.length?`\n\nReview ${existing.length} proposed file change(s).`:'')+(created.length?`\n\nCreated ${created.length} new file(s).`:'')+(!existing.length&&!created.length?'\n\nNo file changes were proposed.':'')}]);
       }else{
-        const controller=new AbortController();streamController.current=controller;setStreaming(true);
-        const parts:string[]=[];
-        if(!welcome&&active)parts.push('File: '+active+'\n'+content);
-        for(const p of contextPaths){
-          if(p===active&&!welcome)continue;
-          const value=contents[p]??(await request('read',{path:p})).content;
-          parts.push('File: '+p+'\n'+value);
-        }
-        if(useCodebase){
-          const result:any=await request('context',{query:value});
-          for(const f of result.files||[])if(!contextPaths.includes(f.path)&&f.path!==active)parts.push('Search result: '+f.path+'\n'+f.content);
-        }
         setMessages([...next,{role:'assistant',content:''}]);
         let answer='';
-        for await(const chunk of streamReply(next,parts.join('\n\n').slice(0,60000),controller.signal)){
+        for await(const chunk of streamReply(next,await buildContext(value),controller.signal)){
           answer+=chunk;const current=answer;
           setMessages(m=>m.map((v,i)=>i===next.length?{...v,content:current}:v));
         }
         if(!answer)setMessages(m=>m.map((v,i)=>i===next.length?{...v,content:'(No response)'}:v));
       }
     }catch(e:any){
-      if(e.name==='AbortError'){setStatus('Response stopped');}
-      else{const msg=e.message||String(e);setMessages(m=>[...m,{role:'assistant',content:'Error: '+msg}]);setStatus(msg);setLogs(l=>l+'\nAI error: '+msg);}
-    }finally{streamController.current=null;setStreaming(false);setBusy(false);}
+      if(e.name==='AbortError'){setStatus('Response stopped');setAgentStatus('Stopped');}
+      else{const msg=e.message||String(e);setMessages(m=>[...m,{role:'assistant',content:'Error: '+msg}]);setStatus(msg);setLogs(l=>l+'\nAI error: '+msg);if(workspaceMode==='agent')setAgentStatus('Error');}
+    }finally{streamController.current=null;setStreaming(false);setBusy(false);setAgentApproval(null);}
   }
 
   function applyReview(changes:ProposedChange[]){
@@ -368,6 +442,16 @@ export default function Workspace(){
     setStatus(skipped?`Applied ${valid.length} change(s), skipped ${skipped} changed file(s).`:`Applied ${valid.length} change(s). Save to write files.`);
   }
 
+  function startResize(e:React.PointerEvent){
+    if(panelMax)return;
+    e.preventDefault();
+    const startY=e.clientY,startH=panelHeight;
+    const box=center.current?.getBoundingClientRect();
+    const maxH=box?box.height-140:600;
+    const move=(ev:PointerEvent)=>setPanelHeight(Math.max(130,Math.min(maxH,startH+startY-ev.clientY)));
+    const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);
+  }
   function closeTab(p:string){
     if(dirty.includes(p) && !window.confirm(`"${nameOf(p)}" has unsaved changes. Close it anyway?`)) return;
     const next=tabs.filter(x=>x!==p); setTabs(next);
@@ -423,7 +507,7 @@ export default function Workspace(){
         <div className="side-bottom"><GitBranch size={14}/><span title={workspaceRoot}>{workspaceRoot||'No workspace'}</span></div>
       </aside>
 
-      <section className="center" style={{'--editor-font':fontSize+'px'} as React.CSSProperties}>
+      <section className="center" ref={center} style={{'--editor-font':fontSize+'px','--panel-height':panelHeight+'px'} as React.CSSProperties}>
         <div className="tabs">
           <button className={'home-tab '+(welcome?'home-active':'')} onClick={()=>setWelcome(true)}><House size={15}/> Welcome</button>
           {!welcome && tabs.map(p=><div className={'tab '+(active===p?'tab-active':'')} key={p}>
@@ -448,62 +532,91 @@ export default function Workspace(){
           </div> : <div className="empty-editor"><Code2 size={34}/><p>Open a file from the Explorer</p><button className="secondary-action" onClick={()=>setSearch(true)}>Go to file (Ctrl+P)</button></div>}
         </>}
 
-        <div className="panel" hidden={welcome && !bottom}>
+        <div className={'panel '+(panelMax?'panel-max':'')} hidden={welcome && !bottom}>
+          <div className="panel-resizer" title="Drag to resize panel" onPointerDown={startResize}/>
           <div className="panel-head">
-            <div className="panel-tabs">{(['Output','Problems','Terminal'] as const).map(p=><button key={p} className={panel===p && bottom?'panel-active':''} onClick={()=>{setPanel(p);setBottom(true);}}>{p}{p==='Problems' && <small>{problems.length}</small>}</button>)}</div>
+            <div className="panel-tabs">{(['Output','Problems','Terminal'] as const).map(p=><button key={p} className={panel===p && bottom?'panel-active':''} onClick={()=>{setPanel(p);setBottom(true);setPanelMax(false);}}>{p}{p==='Problems' && <small>{problems.length}</small>}</button>)}</div>
             <div className="panel-right-actions">
               {panel==='Output' && <button className="small-btn" title="Clear output" onClick={()=>setLogs('')}>Clear</button>}
-              <button className="small-btn" title="Toggle panel" onClick={()=>setBottom(v=>!v)}><ChevronDown size={16} style={{transform:bottom?'none':'rotate(180deg)'}}/></button>
+              <button className="small-btn" title="Toggle panel" onClick={()=>{setBottom(v=>!v);setPanelMax(false);}}><ChevronDown size={16} style={{transform:bottom?'none':'rotate(180deg)'}}/></button>
             </div>
           </div>
-          {bottom && panel!=='Terminal' && <div className="panel-body">{panel==='Output' ? (logs || 'No output yet.') : (problems.length ? problems.map((m,i)=><button className="problem-row" key={i} onClick={()=>{editor.current?.focusAtLine(m.line,m.column);}}><span className={'sev sev-'+m.severity}/>Ln {m.line}, Col {m.column} — {m.message}</button>) : 'No problems detected in the active file.')}</div>}
-          <div hidden={!bottom || panel!=='Terminal'}><TerminalPanel cwd={workspaceRoot}/></div>
+          {bottom && <div className="panel-content">
+            {panel!=='Terminal' && <div className="panel-body">{panel==='Output' ? (logs || 'No output yet.') : (problems.length ? problems.map((m,i)=><button className="problem-row" key={i} onClick={()=>{editor.current?.focusAtLine(m.line,m.column);}}><span className={'sev sev-'+m.severity}/>Ln {m.line}, Col {m.column} — {m.message}</button>) : 'No problems detected in the active file.')}</div>}
+            <div className="terminal-holder" hidden={!bottom || panel!=='Terminal'}><TerminalPanel cwd={workspaceRoot} maximized={panelMax} onToggleMaximize={()=>setPanelMax(v=>!v)}/></div>
+          </div>}
         </div>
       </section>
 
-      {chat && <aside className="assistant">
+      {chat && <aside className={'assistant '+(workspaceMode==='agent'?'agent-on':'')}>
         <div className="assistant-head">
-          <div><Sparkles size={17}/><strong>AI Chat</strong></div>
+          <div>{workspaceMode==='agent'?<Bot size={17}/>:<Sparkles size={17}/>}<strong>{workspaceMode==='agent'?'Agent':'AI Assistant'}</strong></div>
           <div className="assistant-head-actions">
-            <button className="small-btn" title="New chat" onClick={()=>{streamController.current?.abort();setMessages([]); setStatus('New chat started');}}><Plus size={15}/></button>
+            <button className="small-btn" title="New chat" onClick={()=>{streamController.current?.abort();setMessages([]);setAgentStepsByMessage({});setAgentApproval(null);setAgentStatus('Ready');setStatus('New chat started');}}><Plus size={15}/></button>
             <button className="small-btn" title="Close assistant" onClick={()=>setChat(false)}><PanelRightClose size={16}/></button>
           </div>
         </div>
+        <div className="mode-bar">
+          <div className="mode-tabs" role="tablist" aria-label="Assistant mode">
+            <button role="tab" aria-selected={workspaceMode==='normal'} className={workspaceMode==='normal'?'active':''} title="Chat and targeted edits (Ctrl+Shift+A to switch)" onClick={()=>switchMode('normal')}><MessageSquare size={13}/> Normal</button>
+            <button role="tab" aria-selected={workspaceMode==='agent'} className={workspaceMode==='agent'?'active':''} title="Autonomous tools, file edits and commands (Ctrl+Shift+A to switch)" onClick={()=>switchMode('agent')}><Bot size={13}/> Agent</button>
+          </div>
+          <span className="mode-caption">{workspaceMode==='agent'?'Tools · edits · terminal':'Ask · edit · review'}</span>
+        </div>
+        {workspaceMode==='agent' && <div className="agent-controls">
+          <div className="agent-control-status"><span className={'agent-dot '+(busy?'busy':'')}/><span title={agentStatus}>{agentStatus}</span><small>{agentProgress.step}/{agentProgress.maxSteps}</small></div>
+          <div className="agent-perms">
+            <label title="Apply file edits directly (when off, each edit asks for approval)"><input type="checkbox" checked={autoApply} onChange={e=>setAutoApply(e.target.checked)}/> Auto-apply</label>
+            <label title="Run terminal commands without asking (when off, each command asks for approval)"><input type="checkbox" checked={autoRun} onChange={e=>setAutoRun(e.target.checked)}/> Auto-run</label>
+          </div>
+        </div>}
         <div className="chat-body">
           {messages.length===0 ? <div className="welcome-chat">
-            <div className="spark-box"><Sparkles size={24}/></div>
-            <h2>Build with AI</h2>
-            <p>Ask about the current file, request refactors, or use Edit mode to propose changes across open files.</p>
+            <div className="spark-box">{workspaceMode==='agent'?<Bot size={24}/>:<Sparkles size={24}/>}</div>
+            <h2>{workspaceMode==='agent'?'Agent mode':'Build with AI'}</h2>
+            <p>{workspaceMode==='agent'?'Give the agent a task. It can explore your project, read and edit files, and run workspace commands with your approval.':'Ask about the current file, request refactors, or use Edit mode to propose changes across open files.'}</p>
             <div className="suggestions">
-              {['Explain this file','Find bugs or risks','Suggest improvements','Write tests for this file'].map(s=><button key={s} onClick={()=>void send(s)} disabled={busy}><span>{s}</span><ArrowRight size={15}/></button>)}
+              {(workspaceMode==='agent'?['Inspect the project structure','Add a unit test file and run it','Find and fix issues in the open file','Implement a small feature across files']:['Explain this file','Find bugs or risks','Suggest improvements','Write tests for this file']).map(s=><button key={s} onClick={()=>void send(s)} disabled={busy}><span>{s}</span><ArrowRight size={15}/></button>)}
             </div>
-          </div> : messages.map((m,i)=><ChatMessage key={i} role={m.role} content={m.content} canApply={!welcome && !!active} onApply={applyCode}/>)}
-          {busy && <div className="thinking"><span className="thinking-dot"/>Thinking...</div>}
+          </div> : messages.map((m,i)=><div className="chat-entry" key={i}>
+            <ChatMessage role={m.role} content={m.content} canApply={!welcome && !!active} onApply={applyCode}/>
+            {workspaceMode==='agent' && m.role==='assistant' && (agentStepsByMessage[i]?.length || (busy && i===messages.length-1)) && <AgentActivity
+              status={i===messages.length-1?agentStatus:'Completed'}
+              step={i===messages.length-1?agentProgress.step:(agentStepsByMessage[i]?.length||0)}
+              maxSteps={agentProgress.maxSteps}
+              steps={agentStepsByMessage[i]||[]}
+              approval={busy && i===messages.length-1 ? agentApproval : null}
+              busy={busy && i===messages.length-1}
+              onApprove={approveAgent}/>}
+          </div>)}
+          {busy && <div className="thinking"><span className="thinking-dot"/>{workspaceMode==='agent'?'Agent working...':'Thinking...'}</div>}
           <div ref={end}/>
         </div>
         <div className="composer">
-          {mode==='ask'&&<><div className="context-tools"><button onClick={()=>setContextPicker(true)}>+ Add context</button><button className={useCodebase?'context-enabled':''} onClick={()=>setUseCodebase(v=>!v)}>Codebase {useCodebase?'on':'off'}</button></div><div className="context-chips">{contextPaths.map(p=><span className="context-chip" key={p}>{nameOf(p)}<button title="Remove context" onClick={()=>setContextPaths(c=>c.filter(x=>x!==p))}><X size={12}/></button></span>)}</div></>}
+          {(mode==='ask'||workspaceMode==='agent') && <><div className="context-tools"><button onClick={()=>setContextPicker(true)}>+ Add context</button><button className={useCodebase?'context-enabled':''} onClick={()=>setUseCodebase(v=>!v)}>Codebase {useCodebase?'on':'off'}</button></div><div className="context-chips">{contextPaths.map(p=><span className="context-chip" key={p}>{nameOf(p)}<button title="Remove context" onClick={()=>setContextPaths(c=>c.filter(x=>x!==p))}><X size={12}/></button></span>)}</div></>}
           <div className="composer-modes">
-            <div className="mode-switch">{(['ask','edit'] as const).map(m=><button key={m} className={mode===m?'active':''} onClick={()=>setMode(m)}>{m==='ask'?'Ask':'Edit'}</button>)}</div>
-            <span className="composer-meta">{mode==='edit'?`${tabs.length} open file${tabs.length===1?'':'s'}`:(active?nameOf(active):'No file context')}</span>
+            {workspaceMode==='normal' ? <div className="mode-switch">{(['ask','edit'] as const).map(m=><button key={m} className={mode===m?'active':''} onClick={()=>setMode(m)}>{m==='ask'?'Ask':'Edit'}</button>)}</div>
+              : <span className="agent-tool-badge"><Bot size={13}/> Files · Search · Terminal</span>}
+            <span className="composer-meta">{mode==='edit'&&workspaceMode==='normal'?`${tabs.length} open file${tabs.length===1?'':'s'}`:(active?nameOf(active):'No file context')}</span>
           </div>
           <div className="input-box">
-            <textarea aria-label="Ask AI assistant" placeholder={mode==='edit'?'Describe the change you want across open files...':'Ask about your code...'} value={prompt} onChange={e=>{const v=e.target.value;setPrompt(v);if(v.endsWith('@')&&mode==='ask'){setPrompt(v.slice(0,-1));setContextPicker(true);}}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}}/>
+            <textarea aria-label="Ask AI assistant" placeholder={workspaceMode==='agent'?'Describe a task — the agent will inspect, edit and verify...':mode==='edit'?'Describe the change you want across open files...':'Ask about your code...'} value={prompt} onChange={e=>{const v=e.target.value;setPrompt(v);if(v.endsWith('@')&&workspaceMode==='normal'&&mode==='ask'){setPrompt(v.slice(0,-1));setContextPicker(true);}}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}}/>
             <div className="input-foot">
-              <span className="context"><Braces size={13}/>{mode==='edit'?'Edit mode':(welcome?'No file':nameOf(active)||'No file')}</span>
+              <span className="context"><Braces size={13}/>{workspaceMode==='agent'?'Agent':mode==='edit'?'Edit mode':(welcome?'No file':nameOf(active)||'No file')}</span>
               <div className="composer-actions">
                 {!aiReady && <button className="tiny-link" onClick={()=>setSettings(true)}>Connect AI</button>}
                 <button className="send" disabled={!streaming&&(busy||!prompt.trim())} title={streaming?"Stop response":"Send message"} onClick={()=>streaming?streamController.current?.abort():void send()}>{streaming?<X size={16}/>:<ArrowRight size={16}/>}</button>
               </div>
             </div>
           </div>
-          <div className="hint">Enter to send · Shift+Enter for newline · Ctrl+P files · Ctrl+` terminal</div>
+          <div className="hint">Enter to send · Shift+Enter for newline · Ctrl+Shift+A mode · Ctrl+P files · Ctrl+` terminal</div>
         </div>
       </aside>}
     </div>
 
     <footer className="statusbar">
       <span><GitBranch size={13}/> {workspace}</span>
+      <button className="status-mode" title="Switch Normal / Agent mode (Ctrl+Shift+A)" onClick={()=>switchMode(workspaceMode==='normal'?'agent':'normal')}>{workspaceMode==='agent'?<Bot size={12}/>:<MessageSquare size={12}/>} {workspaceMode==='agent'?'Agent':'Normal'}</button>
       <span className="status-middle"><Activity size={13}/> {status}</span>
       <span>{connected?'API connected':'API offline'}</span>
       <span>Ln {cursor[0]}, Col {cursor[1]}</span>

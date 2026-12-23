@@ -9,6 +9,8 @@
   "devDependencies": {
     "electron": "latest",
     "wait-on": "latest"
+  },
+  "dependencies": {
+    "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
   }
 }
-

@@ -6,3 +6,4 @@ packages:
 allowBuilds:
   esbuild: true
   electron: true
+  '@homebridge/node-pty-prebuilt-multiarch': true

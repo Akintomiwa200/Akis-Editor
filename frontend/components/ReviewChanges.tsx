@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {DiffEditor,loader} from '@monaco-editor/react';
 import {Check, X, Files} from 'lucide-react';
 loader.config({paths:{vs:'/monaco/vs'}});
-export type ProposedChange={path:string;original:string;modified:string};
+export type ProposedChange={path:string;original:string;modified:string;isNew?:boolean};
 export default function ReviewChanges({changes,onClose,onApply}:{changes:ProposedChange[];onClose:()=>void;onApply:(changes:ProposedChange[])=>void}){
  const [selected,setSelected]=useState(changes.map(c=>c.path)),[active,setActive]=useState(changes[0]?.path);
  const current=changes.find(c=>c.path===active)||changes[0];

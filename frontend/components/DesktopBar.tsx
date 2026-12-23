@@ -1,13 +1,13 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {Layers3,Search,PanelBottom,MessageSquare,Settings2} from 'lucide-react';
-export type ActionName='open'|'newFile'|'newFolder'|'save'|'search'|'palette'|'terminal'|'chat'|'settings'|'undo'|'redo'|'selectAll'|'find'|'format'|'completion'|'inline'|'problems'|'output'|'welcome'|'help';
+export type ActionName='open'|'newFile'|'newFolder'|'save'|'search'|'palette'|'terminal'|'chat'|'normalMode'|'agentMode'|'settings'|'undo'|'redo'|'selectAll'|'find'|'format'|'completion'|'inline'|'problems'|'output'|'welcome'|'help';
 type Item=[string,ActionName,string?];
 const menus:Record<string,Item[]>={
  File:[['Welcome','welcome'],['Open folder…','open'],['New file…','newFile'],['New folder…','newFolder'],['Save','save','Ctrl S']],
  Edit:[['Undo','undo','Ctrl Z'],['Redo','redo','Ctrl Y'],['Select all','selectAll','Ctrl A'],['Find in file','find','Ctrl F'],['Inline AI edit','inline','Ctrl K']],
  Selection:[['Select all','selectAll','Ctrl A']],
- View:[['Command palette','palette','Ctrl Shift P'],['Go to file','search','Ctrl P'],['Toggle assistant','chat','Ctrl L'],['Problems','problems'],['Output','output'],['Settings','settings']],
+ View:[['Command palette','palette','Ctrl Shift P'],['Go to file','search','Ctrl P'],['Toggle assistant','chat','Ctrl L'],['Normal mode','normalMode'],['Agent mode','agentMode','Ctrl Shift A'],['Problems','problems'],['Output','output'],['Settings','settings']],
  Go:[['Go to file','search','Ctrl P'],['Command palette','palette','Ctrl Shift P']],
  Run:[['Open terminal','terminal'],['AI completion','completion','Ctrl Alt Space']],
  Terminal:[['Open terminal','terminal']],
