@@ -1,0 +1,14 @@
+{
+  "name": "desktop",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "wait-on http://127.0.0.1:3000 http://127.0.0.1:3001 && electron .",
+    "start": "electron . --production"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "wait-on": "latest"
+  }
+}
+

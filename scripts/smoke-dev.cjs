@@ -1,0 +1,23 @@
+const {spawn,spawnSync}=require('node:child_process');
+const path=require('node:path');
+const children=[];let logs='';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function launch(name){
+ const p=spawn(process.platform==='win32'?'npm.cmd':'npm',['run','dev','-w',name],{cwd:path.resolve(__dirname,'..'),shell:process.platform==='win32',windowsHide:true,env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+ children.push(p);
+ for(const stream of [p.stdout,p.stderr])stream.on('data',b=>{logs=(logs+b.toString()).slice(-12000);});
+ return p;
+}
+function stop(){for(const p of children){if(!p.pid||p.exitCode!==null)continue;if(process.platform==='win32')spawnSync('taskkill',['/PID',String(p.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});else p.kill('SIGTERM');}}
+async function ready(url){for(let i=0;i<180;i++){try{const r=await fetch(url,{signal:AbortSignal.timeout(1500)});if(r.ok)return await r.text();}catch{}if(children.some(p=>p.exitCode!==null))throw Error('A dev service exited');await sleep(500);}throw Error('Timed out waiting for '+url);}
+async function main(){
+ for(const port of [3000,3001]){try{await fetch('http://127.0.0.1:'+port,{signal:AbortSignal.timeout(1000)});throw Error('Port '+port+' is already in use');}catch(e){if(e.message.includes('already in use'))throw e;}}
+ launch('backend');launch('frontend');
+ try{
+  const api=await ready('http://127.0.0.1:3001');if(!api.includes('"ok":true'))throw Error('Unexpected API response');
+  const page=await ready('http://127.0.0.1:3000');if(!page.includes('Your coding workspace'))throw Error('Welcome page missing');
+  await ready('http://127.0.0.1:3000/monaco/vs/loader.js');
+  console.log('Development services passed: API, welcome page, local Monaco assets');
+ }finally{stop();}
+}
+main().catch(e=>{stop();console.error(e.message+'\n'+logs);process.exitCode=1;});
