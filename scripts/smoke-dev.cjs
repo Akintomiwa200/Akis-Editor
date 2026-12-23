@@ -3,7 +3,9 @@ const path=require('node:path');
 const children=[];let logs='';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function launch(name){
- const p=spawn(process.platform==='win32'?'npm.cmd':'npm',['run','dev','-w',name],{cwd:path.resolve(__dirname,'..'),shell:process.platform==='win32',windowsHide:true,env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+ if(!['backend','frontend'].includes(name))throw Error('Invalid service');
+ const opts={cwd:path.resolve(__dirname,'..'),windowsHide:true,env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']};
+ const p=process.platform==='win32'?spawn('cmd.exe',['/d','/s','/c','pnpm','--filter',name,'dev'],opts):spawn('pnpm',['--filter',name,'dev'],opts);
  children.push(p);
  for(const stream of [p.stdout,p.stderr])stream.on('data',b=>{logs=(logs+b.toString()).slice(-12000);});
  return p;

@@ -2,10 +2,8 @@
   "name": "frontend",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
-    "build": "next build",
-    "predev": "node scripts/prepare-monaco.cjs",
-    "prebuild": "node scripts/prepare-monaco.cjs"
+    "dev": "node scripts/prepare-monaco.cjs && next dev -p 3000",
+    "build": "node scripts/prepare-monaco.cjs && next build"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

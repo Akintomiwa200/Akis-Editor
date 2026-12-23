@@ -32,9 +32,19 @@ app.whenReady().then(async()=>{
   let editorReady=false;
   for(let i=0;i<100;i++){await sleep(250);editorReady=await js("!!document.querySelector('.monaco-editor .view-lines')");if(editorReady)break;}
   if(!editorReady)throw Error('Monaco editor did not render');
+  // Exercise edit review with a local mock; no provider request is made.
+  await js("(function(){const original=window.fetch.bind(window);window.fetch=(url,...args)=>String(url).endsWith('/edit')?Promise.resolve(new Response(JSON.stringify({summary:'Smoke proposal',files:[{path:'src/index.ts',content:'export const smoke = true;'}]}),{status:200,headers:{'Content-Type':'application/json'}})):original(url,...args);Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Edit').click();const el=document.querySelector('[aria-label=\"Ask AI assistant\"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'Update the file');el.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await sleep(150);
+  await js("document.querySelector('[title=\"Send message\"]').click()");
+  let review=false;
+  for(let i=0;i<80;i++){await sleep(250);review=await js("!!document.querySelector('.review-dialog .monaco-diff-editor')");if(review)break;}
+  if(!review)throw Error('Edit review did not render');
+  await js("Array.from(document.querySelectorAll('.review-footer button')).find(b=>b.textContent.includes('Apply selected')).click()");
+  await sleep(300);
+  if(!await js("!!document.querySelector('.tab .dot')"))throw Error('Applied edit did not mark the file dirty');
   const terminal=await js("new Promise(async(resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Terminal timeout')),10000);let out='';const off=window.desktop.onTerminalData(e=>{out+=e.text||'';if(e.done){clearTimeout(timer);off();resolve(out);}});const r=await window.desktop.startTerminal('echo AkisTerminalSmoke',"+JSON.stringify(path.resolve(__dirname,'..'))+");if(!r.ok){clearTimeout(timer);off();reject(Error(r.error));}})");
   if(!terminal.includes('AkisTerminalSmoke'))throw Error('Terminal output missing');
-  console.log('Desktop smoke test passed: welcome, Monaco, terminal');
+  console.log('Desktop smoke test passed: welcome, Monaco, edit review, terminal');
   await finish(0);
  }catch(e){console.error(e);await finish(1);}
 });

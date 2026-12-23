@@ -1,20 +1,16 @@
 {
   "name": "akis-studio",
   "private": true,
-  "workspaces": [
-    "frontend",
-    "backend",
-    "desktop"
-  ],
   "scripts": {
-    "dev": "concurrently -k \"npm run dev -w backend\" \"npm run dev -w frontend\" \"npm run dev -w desktop\"",
-    "build": "npm run build -w frontend && npm run build -w backend",
-    "start": "npm run start -w desktop",
-    "smoke:desktop": "npm run build && electron desktop/smoke.cjs",
+    "dev": "concurrently -k \"pnpm --filter backend dev\" \"pnpm --filter frontend dev\" \"pnpm --filter desktop dev\"",
+    "build": "pnpm --filter frontend build && pnpm --filter backend build",
+    "start": "pnpm --filter desktop start",
+    "smoke:desktop": "pnpm build && pnpm --filter desktop exec electron smoke.cjs",
     "setup:electron": "node scripts/install-electron-windows.cjs",
     "smoke:dev": "node scripts/smoke-dev.cjs"
   },
   "devDependencies": {
     "concurrently": "latest"
-  }
+  },
+  "packageManager": "pnpm@12.23.0"
 }

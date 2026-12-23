@@ -1,0 +1,8 @@
+packages:
+  - frontend
+  - backend
+  - desktop
+
+allowBuilds:
+  esbuild: true
+  electron: true

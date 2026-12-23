@@ -3,8 +3,8 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cryp
 const {execFile}=require('node:child_process'),{promisify}=require('node:util'),{createRequire}=require('node:module');
 const run=promisify(execFile);
 async function main(){
- if(process.platform!=='win32'||process.arch!=='x64')throw Error('Use npx install-electron on this platform.');
- const pkgFile=require.resolve('electron/package.json'),pkg=JSON.parse(fs.readFileSync(pkgFile,'utf8')),pkgDir=path.dirname(pkgFile);
+ if(process.platform!=='win32'||process.arch!=='x64')throw Error('Use pnpm --filter desktop exec install-electron on this platform.');
+ const pkgFile=createRequire(path.resolve(__dirname,'../desktop/package.json')).resolve('electron/package.json'),pkg=JSON.parse(fs.readFileSync(pkgFile,'utf8')),pkgDir=path.dirname(pkgFile);
  const dist=path.join(pkgDir,'dist'),exe=path.join(dist,'electron.exe');
  if(fs.existsSync(exe)&&fs.existsSync(path.join(pkgDir,'path.txt'))){console.log('Electron already installed');return;}
  if(fs.existsSync(dist))throw Error('An incomplete Electron dist exists. Inspect it before retrying.');
@@ -39,3 +39,4 @@ async function main(){
  }
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});
+
