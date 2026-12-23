@@ -1,20 +1,18 @@
-.panel[hidden]{display:none}
-.terminal-panel{height:180px;display:flex;flex-direction:column;padding:0 14px 9px;background:#17181e;font:12px/1.5 Consolas,monospace}
-.terminal-tools{display:flex;justify-content:space-between;align-items:center;height:27px;color:#9295a7;font:11px Segoe UI,Arial,sans-serif}
-.terminal-tools span,.terminal-tools div,.terminal-tools button{display:flex;align-items:center;gap:6px}
-.terminal-tools span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.terminal-tools button{padding:4px;color:#a29cba}
-.terminal-output{flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#c3c4d1}
-.terminal-input{display:flex;align-items:center;gap:8px;color:#b5a1ff;padding-top:5px}
-.terminal-input input{flex:1;min-width:0;color:#e0ddec;background:#23232c;border:1px solid #393744;border-radius:5px;padding:5px 8px;outline:none}
-.terminal-input button,.completion-card button{background:#39314f;border:1px solid #584b7d;border-radius:5px;color:#d5c9ff;padding:5px 9px;font:11px Segoe UI,Arial,sans-serif}
-.terminal-input button:disabled{opacity:.5}
-.completion-card{position:absolute;right:12px;bottom:12px;z-index:2;max-width:min(420px,90%);background:#292635;border:1px solid #66548f;border-radius:9px;padding:10px;box-shadow:0 7px 25px #0006}
-.completion-card>div{display:flex;align-items:center;gap:6px;color:#b9a8ff;font-size:11px}
-.completion-card pre{max-height:100px;overflow:auto;margin:7px 0;color:#d9d4ea;font:12px/1.5 Consolas,monospace}
-.completion-card button{margin-right:5px}
-
-.monaco-area{position:relative;padding:0;display:flex;min-height:0;isolation:isolate}
-.monaco-area>div:first-child{width:100%;min-width:0}
-.editor-loading{display:grid;place-items:center;height:100%;color:#9295a7;font-size:13px}
-.problem-row{display:block;text-align:left;color:#dbacb6;font:12px/1.6 Consolas,monospace;padding:3px 0}
+﻿.terminal-panel{height:210px;display:flex;flex-direction:column;padding:0 14px 10px;background:#14161b;font:12px/1.55 Consolas,ui-monospace,monospace}
+.terminal-tools{display:flex;justify-content:space-between;align-items:center;min-height:30px;color:#9a9daf;font:11px Segoe UI,Arial,sans-serif;gap:10px}
+.terminal-tools span,.terminal-tool-actions,.terminal-tools button{display:flex;align-items:center;gap:6px}
+.term-cwd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52vw;color:#9ea1b2}
+.terminal-tools button{padding:4px 6px;color:#b6b1cf;border-radius:5px}
+.terminal-tools button:hover{background:#2a2b35;color:#fff}
+.terminal-output{flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d2d4de;padding:8px 0;border-top:1px solid #25262f;border-bottom:1px solid #25262f}
+.terminal-input{display:flex;align-items:center;gap:8px;padding-top:8px}
+.term-prompt{color:#a895f2;font-weight:700}
+.terminal-input input{flex:1;min-width:0;color:#e3e2ec;background:#1d1f27;border:1px solid #3a3c49;border-radius:6px;padding:7px 10px;outline:none}
+.terminal-input input:focus{border-color:#7f6cdf}
+.terminal-input button,.completion-card button{background:#3a3258;border:1px solid #5e4f8a;border-radius:6px;color:#e1d8ff;padding:6px 10px;font:11px Segoe UI,Arial,sans-serif}
+.terminal-input button:disabled{opacity:.5;cursor:default}
+.terminal-note{margin-top:6px;color:#9a8f72;font:11px Segoe UI,Arial,sans-serif}
+.completion-card{position:absolute;right:14px;bottom:14px;z-index:3;max-width:min(460px,90%);background:#242431;border:1px solid #6a59a0;border-radius:10px;padding:10px;box-shadow:0 10px 30px #0007}
+.completion-card>div{display:flex;align-items:center;gap:6px;color:#c0b0ff;font-size:11px;margin-bottom:6px}
+.completion-card pre{max-height:140px;overflow:auto;margin:0 0 8px;color:#d9d7e6;font:12px/1.55 Consolas,monospace;white-space:pre-wrap}
+.completion-actions{display:flex;gap:6px}

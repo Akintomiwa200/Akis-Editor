@@ -3,7 +3,7 @@ import Editor,{loader,type OnMount,type BeforeMount} from '@monaco-editor/react'
 import {forwardRef,useImperativeHandle,useRef} from 'react';
 import type {editor as MonacoEditor} from 'monaco-editor';
 loader.config({paths:{vs:'/monaco/vs'}});
-export type EditorHandle={getOffset:()=>number;getValue:()=>string;focusAt:(offset:number)=>void;focusAtLine:(line:number,column:number)=>void};
+export type EditorHandle={getOffset:()=>number;getValue:()=>string;focusAt:(offset:number)=>void;focusAtLine:(line:number,column:number)=>void;runAction:(action:string)=>void};
 export type Problem={message:string;line:number;column:number;severity:number};
 type Props={path:string;workspace:string;value:string;fontSize:number;onChange:(value:string)=>void;onCursor:(line:number,column:number)=>void;onRequestCompletion:()=>void;onAcceptCompletion:()=>boolean;onProblems:(p:Problem[])=>void};
 function language(path:string){
@@ -14,6 +14,7 @@ const CodeEditor=forwardRef<EditorHandle,Props>(function CodeEditor(props,ref){
  const instance=useRef<MonacoEditor.IStandaloneCodeEditor|null>(null);
  const latest=useRef(props);latest.current=props;
  useImperativeHandle(ref,()=>({
+  runAction:action=>{const e=instance.current;if(!e)return;e.focus();if(action==="undo"||action==="redo")e.trigger("menu",action,null);else if(action==="selectAll"){const m=e.getModel();if(m)e.setSelection(m.getFullModelRange());}else void e.getAction(action==="find"?"actions.find":"editor.action.formatDocument")?.run();},
   getOffset:()=>{const e=instance.current,m=e?.getModel(),p=e?.getPosition();return m&&p?m.getOffsetAt(p):0;},
   getValue:()=>instance.current?.getValue()||'',
   focusAt:offset=>{const e=instance.current,m=e?.getModel();if(e&&m){const p=m.getPositionAt(offset);e.setPosition(p);e.focus();}},
