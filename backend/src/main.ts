@@ -3,6 +3,8 @@ import { Body, Controller, Get, Module, Post, Res, BadRequestException } from '@
 import type { ServerResponse } from 'node:http';
 import { streamChat, watchWorkspace } from './live.js';
 import { searchContext } from './context.js';
+import { searchWorkspace, replaceWorkspace, compileSearchPattern } from './search.js';
+import { gitStatus, gitDiff, gitStage, gitUnstage, gitDiscard, gitCommit, gitLog, gitBranches, gitInit } from './git.js';
 import { respondApproval, streamAgent } from './agent.js';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -67,6 +69,43 @@ class WorkspaceController {
     if(typeof b.query!=='string'||b.query.length>2000)throw new BadRequestException('Invalid search query');
     return searchContext(await workspaceRoot(),b.query);
   }
+  @Post('search') async search(@Body() b:{query:string;regex?:boolean;caseSensitive?:boolean;wholeWord?:boolean;include?:string;exclude?:string;files?:string[];maxMatches?:number}) {
+    try{compileSearchPattern(b||{});}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Invalid search');}
+    return searchWorkspace(await workspaceRoot(),b||{query:''});
+  }
+  @Post('replace') async replace(@Body() b:{query:string;replacement:string;regex?:boolean;caseSensitive?:boolean;wholeWord?:boolean;include?:string;exclude?:string;files?:string[]}) {
+    try{compileSearchPattern(b||{});}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Invalid search');}
+    return replaceWorkspace(await workspaceRoot(),b||{query:'',replacement:''});
+  }
+  @Post('git') async git(@Body() b:{action:string;files?:string[];message?:string;path?:string;staged?:boolean;count?:number}) {
+    const base=await workspaceRoot();
+    try{
+      switch(b?.action){
+        case 'status': return await gitStatus(base);
+        case 'init': return await gitInit(base);
+        case 'diff': return await gitDiff(base,b.path||'',b.staged===true);
+        case 'stage': return await gitStage(base,b.files||[]);
+        case 'unstage': return await gitUnstage(base,b.files||[]);
+        case 'discard': return await gitDiscard(base,b.files||[]);
+        case 'commit': return await gitCommit(base,b.message||'');
+        case 'log': return {entries:await gitLog(base,b.count||12)};
+        case 'branches': return {branches:await gitBranches(base)};
+        default: throw new BadRequestException('Unknown git action');
+      }
+    }catch(e){throw new BadRequestException(e instanceof Error?e.message:'Git command failed');}
+  }
+  @Post('revert') async revert(@Body() b:{path:string;content?:string;isNew?:boolean}) {
+    if(typeof b.path!=='string')throw new BadRequestException('Invalid path');
+    const file=await safe(b.path);
+    assertEditable(file);
+    if(b.isNew){
+      await fs.rm(file,{force:false});
+      return {ok:true,action:'deleted'};
+    }
+    if(typeof b.content!=='string'||b.content.length>1000000)throw new BadRequestException('Invalid content');
+    await fs.writeFile(file,b.content,'utf8');
+    return {ok:true,action:'restored'};
+  }
   @Post('chat/stream') async stream(@Body() b:{messages:{role:string;content:string}[];context?:string},@Res() res:ServerResponse) {
     if(!apiKey)throw new BadRequestException('Connect an API key in Settings to enable AI chat.');
     try{await streamChat(res,apiKey,model,b.messages,b.context||'');}
@@ -87,9 +126,10 @@ class WorkspaceController {
       });
     }catch(e){if(!res.headersSent)throw new BadRequestException(e instanceof Error?e.message:'Agent request failed');}
   }
-  @Post('agent/approval') approval(@Body() b:{id:string;approved:boolean}) {
+  @Post('agent/approval') approval(@Body() b:{id:string;approved:boolean;scope?:'once'|'kind'|'all'}) {
     if(typeof b.id!=='string'||typeof b.approved!=='boolean')throw new BadRequestException('Invalid approval');
-    return {ok:respondApproval(b.id,b.approved)};
+    if(b.scope&&!['once','kind','all'].includes(b.scope))throw new BadRequestException('Invalid approval scope');
+    return {ok:respondApproval(b.id,b.approved,b.scope)};
   }
 
   @Get() health() { return { ok: true }; }

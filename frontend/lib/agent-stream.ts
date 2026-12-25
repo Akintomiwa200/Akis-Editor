@@ -1,8 +1,9 @@
 export type AgentEvent = {
-  type: 'status' | 'message' | 'tool' | 'approval' | 'command-output' | 'file-changed' | 'done' | 'error';
+  type: 'status' | 'message' | 'tool' | 'approval' | 'command-output' | 'file-changed' | 'plan' | 'done' | 'error';
   text?: string;
   step?: number;
   maxSteps?: number;
+  phase?: 'planning' | 'reading' | 'editing' | 'verifying' | 'done' | 'working';
   id?: string;
   name?: string;
   title?: string;
@@ -11,6 +12,17 @@ export type AgentEvent = {
   input?: Record<string, unknown>;
   output?: string;
   path?: string;
+  original?: string;
+  created?: boolean;
+  diff?: string;
+  added?: number;
+  removed?: number;
+  command?: string;
+  kind?: 'edit' | 'command';
+  steps?: string[];
+  model?: string;
+  durationMs?: number;
+  startedAt?: number;
   message?: string;
   truncated?: boolean;
 };
@@ -62,11 +74,11 @@ export async function* streamAgent(
   }
 }
 
-export async function respondAgentApproval(id: string, approved: boolean) {
+export async function respondAgentApproval(id: string, approved: boolean, scope: 'once' | 'kind' | 'all' = 'once') {
   const r = await fetch('http://127.0.0.1:3001/agent/approval', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, approved }),
+    body: JSON.stringify({ id, approved, scope }),
   });
   return r.ok;
 }
